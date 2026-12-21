@@ -125,24 +125,14 @@ def _check_tts(result: ValidationResult) -> None:
 
 
 def _check_email(result: ValidationResult) -> None:
-    if config.EMAIL_PROVIDER == "brevo":
-        if not config.BREVO_API_KEY:
-            result.warn("EMAIL_PROVIDER=brevo but BREVO_API_KEY is not set — report emails will not be sent.")
-    elif config.EMAIL_PROVIDER == "resend":
-        if not config.RESEND_API_KEY:
-            result.warn("EMAIL_PROVIDER=resend but RESEND_API_KEY is not set — report emails will not be sent.")
-    elif config.EMAIL_PROVIDER == "mailjet":
-        if not (config.MAILJET_API_KEY and config.MAILJET_API_SECRET):
-            result.warn("EMAIL_PROVIDER=mailjet but MAILJET_API_KEY/MAILJET_API_SECRET are not set — report emails will not be sent.")
-    elif config.EMAIL_PROVIDER == "emailjs":
-        if not (config.EMAILJS_SERVICE_ID and config.EMAILJS_TEMPLATE_ID and config.EMAILJS_PRIVATE_KEY):
-            result.warn("EMAIL_PROVIDER=emailjs but EMAILJS_SERVICE_ID/EMAILJS_TEMPLATE_ID/EMAILJS_PRIVATE_KEY are not set — report emails will not be sent.")
-    else:
-        smtp_fields = (config.SMTP_HOST, config.SMTP_USERNAME, config.SMTP_PASSWORD, config.EMAIL_FROM)
-        if any(smtp_fields) and not all(smtp_fields):
-            result.warn("SMTP is partially configured — set SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD, and EMAIL_FROM together, or leave all blank.")
-        elif not any(smtp_fields):
-            result.warn("Email is not configured (SMTP or EMAIL_PROVIDER=brevo) — interview report emails will not be sent (bug #21).")
+    from agents.email_agent import _providers, _provider_configured, _missing_reason
+
+    names = _providers()
+    if not any(_provider_configured(n) for n in names):
+        result.warn(
+            f"EMAIL_PROVIDER={config.EMAIL_PROVIDER} but nothing is fully configured "
+            f"({'; '.join(f'{n}: {_missing_reason(n)}' for n in names)}) — report emails will not be sent."
+        )
 
 
 def _check_redis(result: ValidationResult) -> None:
