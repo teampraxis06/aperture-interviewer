@@ -365,20 +365,3 @@ class OrchestratorAgent:
             sid,
             seconds_between(self.session.start_time, now_iso()),
         )
-            logger.error("Report generation/email failed for session %s: %s", sid, exc)
-            session_store.update(sid, error_message=f"Report generation failed: {exc}")
-
-        final_status = self.session.status
-        if final_status not in ("failed", "ended"):
-            final_status = "completed"
-
-        session_store.update(
-            sid,
-            status=final_status,
-            end_time=now_iso(),
-        )
-        logger.info(
-            "Session %s finished in %.0fs",
-            sid,
-            seconds_between(self.session.start_time, now_iso()),
-        )
