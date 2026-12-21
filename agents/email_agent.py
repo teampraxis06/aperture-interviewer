@@ -53,14 +53,21 @@ class EmailSendError(Exception):
     """Raised when sending the report email fails."""
 
 
-def is_configured() -> bool:
-    if config.EMAIL_PROVIDER == "brevo":
+def _providers() -> "list[str]":
+    """EMAIL_PROVIDER may be one provider or a comma-separated fallback
+    chain, e.g. "mailjet,emailjs" (tried in order until one succeeds)."""
+    names = [p.strip().lower() for p in (config.EMAIL_PROVIDER or "").split(",") if p.strip()]
+    return names or ["smtp"]
+
+
+def _provider_configured(name: str) -> bool:
+    if name == "brevo":
         return bool(config.BREVO_API_KEY and config.EMAIL_FROM)
-    if config.EMAIL_PROVIDER == "resend":
+    if name == "resend":
         return bool(config.RESEND_API_KEY and config.EMAIL_FROM)
-    if config.EMAIL_PROVIDER == "mailjet":
+    if name == "mailjet":
         return bool(config.MAILJET_API_KEY and config.MAILJET_API_SECRET and config.EMAIL_FROM)
-    if config.EMAIL_PROVIDER == "emailjs":
+    if name == "emailjs":
         return bool(
             config.EMAILJS_SERVICE_ID
             and config.EMAILJS_TEMPLATE_ID
@@ -70,34 +77,78 @@ def is_configured() -> bool:
     return bool(config.SMTP_HOST and config.SMTP_USERNAME and config.SMTP_PASSWORD and config.EMAIL_FROM)
 
 
+def _missing_reason(name: str) -> str:
+    return {
+        "brevo": "BREVO_API_KEY/EMAIL_FROM missing",
+        "resend": "RESEND_API_KEY/EMAIL_FROM missing",
+        "mailjet": "MAILJET_API_KEY/MAILJET_API_SECRET/EMAIL_FROM missing",
+        "emailjs": "EMAILJS_SERVICE_ID/EMAILJS_TEMPLATE_ID/EMAILJS_PRIVATE_KEY/EMAIL_FROM missing",
+    }.get(name, "SMTP_HOST/SMTP_USERNAME/SMTP_PASSWORD/EMAIL_FROM missing")
+
+
+def is_configured() -> bool:
+    return any(_provider_configured(n) for n in _providers())
+
+
+def _build_full_report_body(
+    candidate_name: str, role: str, report_json: dict, session_id: Optional[str]
+) -> str:
+    """Full report as plain text, used when no PDF can be attached."""
+    r = report_json or {}
+    lines = [
+        f"Hi {candidate_name},",
+        "",
+        f"Thanks for completing your interview{f' for {role}' if role else ''}. Here is your report.",
+        "",
+        f"OVERALL SCORE: {r.get('overall_score', 'N/A')}/10",
+        f"  Technical: {r.get('technical_score', 'N/A')}/10",
+        f"  Communication: {r.get('communication_score', 'N/A')}/10",
+        f"  Confidence: {r.get('confidence_score', 'N/A')}/10",
+        f"  Problem solving: {r.get('problem_solving_score', 'N/A')}/10",
+        f"Questions asked: {r.get('questions_asked', 'N/A')}",
+    ]
+    if r.get("recommendation"):
+        lines += ["", f"RECOMMENDATION: {r['recommendation']}"]
+    if r.get("summary"):
+        lines += ["", "SUMMARY", r["summary"]]
+    for title, key in (("STRENGTHS", "strengths"), ("AREAS TO IMPROVE", "weaknesses"), ("RECOMMENDATIONS", "recommendations")):
+        items = r.get(key) or []
+        if items:
+            lines += ["", title] + [f"  - {i}" for i in items]
+    qa = r.get("qa_breakdown") or []
+    if qa:
+        lines += ["", "QUESTION-BY-QUESTION FEEDBACK"]
+        for q in qa:
+            lines += [
+                "",
+                f"Q{q.get('question_number')}. [{q.get('category')}] {q.get('question')}",
+                f"  Score: {q.get('score')}/10",
+                f"  Feedback: {q.get('feedback')}",
+            ]
+    base = (config.PUBLIC_BASE_URL or "").rstrip("/")
+    if base and session_id:
+        lines += ["", f"Download the PDF report: {base}/api/report/{session_id}?format=pdf"]
+    lines += ["", f"— {config.EMAIL_FROM_NAME}"]
+    return "\n".join(lines)
+
+
 def send_report_email(
     to_email: str,
     candidate_name: str,
     role: str,
     overall_score: float,
     pdf_path: Optional[str] = None,
+    report_json: Optional[dict] = None,
+    session_id: Optional[str] = None,
 ) -> "tuple[bool, Optional[str]]":
     """
     Emails the interview report to the candidate. Returns (True, None) if
-    sent, or (False, reason) if email isn't configured or sending failed
-    (never raises, so a failed email doesn't take down the rest of the
-    interview completion). `reason` is a short, user-facing explanation
-    suitable for showing in the report/status API, not the raw exception.
+    sent, or (False, reason) if email isn't configured or every configured
+    provider failed (never raises, so a failed email doesn't take down the
+    rest of the interview completion). If EMAIL_PROVIDER is a
+    comma-separated list, each provider is tried in order until one
+    succeeds. `reason` is a short, user-facing explanation.
     """
-    if not is_configured():
-        if config.EMAIL_PROVIDER == "brevo":
-            reason = "Email not configured (BREVO_API_KEY/EMAIL_FROM missing)."
-        elif config.EMAIL_PROVIDER == "resend":
-            reason = "Email not configured (RESEND_API_KEY/EMAIL_FROM missing)."
-        elif config.EMAIL_PROVIDER == "mailjet":
-            reason = "Email not configured (MAILJET_API_KEY/MAILJET_API_SECRET/EMAIL_FROM missing)."
-        elif config.EMAIL_PROVIDER == "emailjs":
-            reason = "Email not configured (EMAILJS_SERVICE_ID/EMAILJS_TEMPLATE_ID/EMAILJS_PRIVATE_KEY/EMAIL_FROM missing)."
-        else:
-            reason = "Email not configured (SMTP_HOST/SMTP_USERNAME/SMTP_PASSWORD/EMAIL_FROM missing)."
-        logger.warning("%s Skipping report email to %s.", reason, to_email)
-        return False, reason
-
     subject = f"Your interview report — {role or 'Interview'}"
     body = (
         f"Hi {candidate_name},\n\n"
@@ -107,15 +158,33 @@ def send_report_email(
         f"— {config.EMAIL_FROM_NAME}"
     )
 
-    if config.EMAIL_PROVIDER == "brevo":
-        return _send_via_brevo(to_email, subject, body, pdf_path)
-    if config.EMAIL_PROVIDER == "resend":
-        return _send_via_resend(to_email, subject, body, pdf_path)
-    if config.EMAIL_PROVIDER == "mailjet":
-        return _send_via_mailjet(to_email, subject, body, pdf_path)
-    if config.EMAIL_PROVIDER == "emailjs":
-        return _send_via_emailjs(to_email, candidate_name, subject, body, pdf_path)
-    return _send_via_smtp(to_email, subject, body, pdf_path)
+    failures = []
+    for name in _providers():
+        if not _provider_configured(name):
+            reason = f"{name}: not configured ({_missing_reason(name)})."
+            logger.warning("%s Skipping for report email to %s.", reason, to_email)
+            failures.append(reason)
+            continue
+        if name == "brevo":
+            ok, err = _send_via_brevo(to_email, subject, body, pdf_path)
+        elif name == "resend":
+            ok, err = _send_via_resend(to_email, subject, body, pdf_path)
+        elif name == "mailjet":
+            ok, err = _send_via_mailjet(to_email, subject, body, pdf_path)
+        elif name == "emailjs":
+            ej_body = body
+            if not config.EMAILJS_ATTACHMENT_PARAM and report_json:
+                # EmailJS free plan can't attach the PDF, so put the whole report in the email body.
+                ej_body = _build_full_report_body(candidate_name, role, report_json, session_id)
+            ok, err = _send_via_emailjs(to_email, candidate_name, subject, ej_body, pdf_path)
+        else:
+            ok, err = _send_via_smtp(to_email, subject, body, pdf_path)
+        if ok:
+            return True, None
+        logger.warning("Provider %s failed for %s (%s); trying next if any.", name, to_email, err)
+        failures.append(f"{name}: {err}")
+
+    return False, " | ".join(failures) if failures else "Email not configured."
 
 
 def _send_via_mailjet(
