@@ -340,12 +340,31 @@ class OrchestratorAgent:
                     role=self.session.role or "Interview",
                     overall_score=report_json.get("overall_score", 0),
                     pdf_path=report_path,
+                    report_json=report_json,
+                    session_id=sid,
                 )
                 session_store.update(sid, email_sent=sent, email_error=email_error)
             else:
                 logger.info("[%s] No email on file; skipping report email (download the PDF instead).", sid)
                 session_store.update(sid, email_sent=False, email_error=None)
         except Exception as exc:  # noqa: BLE001
+            logger.error("Report generation/email failed for session %s: %s", sid, exc)
+            session_store.update(sid, error_message=f"Report generation failed: {exc}")
+
+        final_status = self.session.status
+        if final_status not in ("failed", "ended"):
+            final_status = "completed"
+
+        session_store.update(
+            sid,
+            status=final_status,
+            end_time=now_iso(),
+        )
+        logger.info(
+            "Session %s finished in %.0fs",
+            sid,
+            seconds_between(self.session.start_time, now_iso()),
+        )
             logger.error("Report generation/email failed for session %s: %s", sid, exc)
             session_store.update(sid, error_message=f"Report generation failed: {exc}")
 
