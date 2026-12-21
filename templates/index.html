@@ -219,17 +219,22 @@
 </main>
 
 <footer class="site-footer">
-  <p>
-    Questions or feedback?
-    <a href="mailto:teampraxis06@gmail.com?subject=Aperture%20AI%20Interviews%20Feedback">teampraxis06@gmail.com</a>
-    &middot; <a href="/privacy-policy">Privacy Policy</a>
-  </p>
+  <div class="footer-label">Contact &amp; feedback</div>
+  <a class="footer-mail" href="mailto:teampraxis06@gmail.com?subject=Aperture%20AI%20Interviews%20Feedback">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>
+    </svg>
+    teampraxis06@gmail.com
+  </a>
+  <div class="footer-meta">
+    <span>&copy; 2026 Aperture</span>
+    <span class="footer-dot" aria-hidden="true"></span>
+    <a href="/privacy-policy">Privacy Policy</a>
+  </div>
 </footer>
 
 <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
 <script src="{{ url_for('static', filename='script.js') }}"></script>
-</body>
-</html>
 </body>
 </html>
