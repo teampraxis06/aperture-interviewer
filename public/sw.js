@@ -3,7 +3,7 @@
    Version: 1.0
 ========================================================= */
 
-const CACHE_NAME = "aperture-v1";
+const CACHE_NAME = "aperture-v2";
 
 const STATIC_FILES = [
   "/",
