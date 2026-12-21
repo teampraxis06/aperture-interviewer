@@ -82,7 +82,7 @@ services:
       # Recommended: mailjet (200/day free, no domain, sends to any recipient).
       # Backup: brevo (300/day free).
       - key: EMAIL_PROVIDER
-        value: mailjet
+        value: "mailjet,emailjs"
       # Must be a sender address verified with your provider
       # (Brevo: Senders & IP > Senders. Mailjet: your signup email).
       - key: EMAIL_FROM
